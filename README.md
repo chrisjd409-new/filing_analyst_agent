@@ -1,55 +1,94 @@
 # filing_analyst_agent
 
-An AI agent that answers questions about company 10-K filings and cites the
-exact passages it used. Built from scratch in Python with the Anthropic API and
-ChromaDB. No LangChain, so every part of the pipeline is visible.
+Mimics the work of financial analysts: an AI agent that answers questions about company 10-K filings and cites the exact parts of the filing it used.
 
-## Why I built this
+Built with Python, the Anthropic API, and ChromaDB. No LangChain — the retrieval pipeline and (later) the agent loop are written by hand so every step is visible.
 
-10-Ks run 100+ pages, and finding one number means reading a lot. This project
-retrieves the relevant passages for a question and has the LLM answer only from
-them, citing each source so a reader can check the claim.
+## Example
+
+```
+$ python ask.py
+Apple's total net sales were $478,834 million in 2026 [[apple_10k_205]].
+For comparison, total net sales were $416,161 million in 2025 and
+$391,035 million in 2024 [[apple_10k_205]].
+```
+
+Each `[[apple_10k_...]]` tag points to the chunk of the filing the fact came from, so every answer can be checked against the source.
 
 ## How it works
 
+1. **Extract** — parse the 10-K HTML with BeautifulSoup, strip hidden XBRL blocks, and save clean text.
+2. **Chunk** — split the text into overlapping 1,000-character chunks (800-character step), each with an ID like `apple_10k_205`.
+3. **Embed** — store the chunks in a persistent ChromaDB collection, which embeds them with its built-in model.
+4. **Retrieve** — embed the question and pull the 5 closest chunks.
+5. **Answer** — send the labeled chunks and the question to Claude, with instructions to use only the given context, cite chunk IDs, and reply "not found" when the answer isn't there.
+
+## Project structure
+
 ```
-10-K (HTML) -> clean text -> chunks -> embeddings in ChromaDB
-Question -> retrieve top chunks -> Claude answers using only those chunks -> answer + citations
+filing_analyst_agent/
+├── ask.py              # question → retrieve chunks → Claude → cited answer
+├── ingest/             # run once to build the data
+│   ├── extract_text.py #   10-K HTML → clean text
+│   ├── chunk_text.py   #   text → overlapping chunks (JSON)
+│   └── embed_chunks.py #   chunks → ChromaDB
+├── experiments/        # one-off tests
+│   ├── hello_llm.py    #   first Anthropic API call
+│   └── search_test.py  #   checks retrieval quality by hand
+├── eval/               # evaluation (in progress)
+├── data/               # filings, chunks, and the ChromaDB store (git-ignored)
+└── requirements.txt
 ```
 
-## Stages
+## Setup
 
-### Stage 1: Call an LLM from Python (done)
-- Set up the repo, a virtual environment, and API key handling with `.env`
-- `hello_llm.py` sends a prompt to Claude and prints the reply
+```bash
+git clone https://github.com/chrisjd409-new/filing_analyst_agent.git
+cd filing_analyst_agent
 
-### Stage 2: Plain RAG on one 10-K (in progress)
-Retrieval-augmented generation (RAG) on Apple's FY2026 10-K.
-1. **Extract** (`extract_text.py`): parse the HTML with BeautifulSoup, remove hidden
-   XBRL blocks, clean whitespace, save plain text
-2. **Chunk** (`chunk_text.py`): split into overlapping chunks (overlap keeps
-   sentences from being cut in half), give each an ID such as `apple_10k_50`,
-   save as JSON
-3. **Embed** (`embed_chunks.py`): store every chunk in a ChromaDB collection
-   (planned)
-4. **Retrieve** (`search_test.py`): check that top-5 results for sample
-   questions are relevant (planned)
-5. **Answer** (`ask.py`): send the question plus retrieved chunks to Claude and
-   cite chunk IDs (planned)
+python -m venv filing_analyst_env
+source filing_analyst_env/bin/activate
+python -m pip install -r requirements.txt
+```
 
-### Stage 3: Evaluation (planned)
-- Write 20 questions with known answers from the filing
-- Measure how many the system answers correctly and whether it cites the right chunk
-- Compare chunk sizes and number of retrieved chunks
+Create a `.env` file in the project root with your Anthropic API key:
 
-### Stage 4: Make it agentic (planned)
-- Give the model tools: `search_filings(company, query)`, `calculate(expression)`,
-  `list_companies()`
-- Write the agent loop by hand: the model decides to call a tool, reads the
-  result, and repeats until it can answer
-- Re-run the Stage 3 questions and compare against plain RAG
+```
+anthropic_api_key=sk-ant-...
+```
 
-### Stage 5: Polish (planned)
-- Streamlit page for asking questions
-- Write up design choices and evaluation results
-- Short demo video
+Download Apple's 10-K as HTML from [SEC EDGAR](https://www.sec.gov/edgar/search/) and save it as `data/apple_first_10k.html`.
+
+## Usage
+
+Run every command from the project root (relative paths depend on it).
+
+Build the data once:
+
+```bash
+python ingest/extract_text.py
+python ingest/chunk_text.py
+python ingest/embed_chunks.py
+```
+
+Ask a question (edit `question` in `ask.py`):
+
+```bash
+python ask.py
+```
+
+## Roadmap
+
+- [x] **Stage 1** — Call an LLM from Python
+- [x] **Stage 2** — Plain RAG on one 10-K with cited answers
+- [ ] **Stage 3** — Evaluation: 20 questions with known answers, measure accuracy
+- [ ] **Stage 4** — Agentic version: `search_filings` and `calculate` tools with a hand-written agent loop
+- [ ] **Stage 5** — Streamlit app, write-up, and demo video
+
+## Known limitations
+
+- Vector search always returns 5 chunks, even when none are relevant. The prompt's "not found" rule is the current safeguard.
+- Chunks are cut by character count, so they can start or end mid-word.
+- Financial tables are flattened to one value per line during extraction.
+
+These are the cases Stage 3 is designed to measure.
