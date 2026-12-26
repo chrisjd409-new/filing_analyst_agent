@@ -1,6 +1,8 @@
 annotated-types==0.8.0
 anthropic==2.5.0
 anyio==4.16.0
+beautifulsoup4
+chromadb
 docstring_parser==0.18.0
 h11==0.16.0
 httpcore2==2.16.0
@@ -12,6 +14,7 @@ pydantic==2.14.3
 pydantic_core==2.50.4
 python-dotenv==1.2.4
 sniffio==1.3.1
+streamlit
 truststore==0.10.5
 typing-inspection==0.4.5
 typing_extensions==4.16.0
